@@ -28,6 +28,7 @@ PDFForge converts DOC, DOCX, and plain text documents into downloadable PDFs. It
 app/
   about/ privacy/ terms/ contact/     Informational pages
   api/convert/                        Document conversion endpoint
+  api/contact/                        Validated contact form email endpoint
   api/health/                         Container health endpoint
   globals.css                         Responsive design system and dark theme
   layout.tsx                          Shared metadata and site shell
@@ -35,6 +36,7 @@ app/
   robots.ts sitemap.ts                Crawl directives and sitemap
 components/
   converter/converter.tsx             Accessible upload and download flow
+  contact/contact-form.tsx            Contact form and submission state
   layout/                             Header, footer, brand
 hooks/
   use-conversion.ts                   Conversion and object URL lifecycle
@@ -80,7 +82,10 @@ On macOS, install LibreOffice from the official LibreOffice download and set `LI
 | `RATE_LIMIT_MAX` | `10` | Per-process conversion requests per IP in the window (1–100). |
 | `CONVERSION_TIMEOUT_MS` | `45000` | Maximum LibreOffice runtime per conversion (5–120 seconds). |
 | `LIBREOFFICE_BIN` | `soffice` | Executable name or path for LibreOffice. |
-| `SUPPORT_EMAIL` | unset | Optional address shown on the Contact page. |
+| `RESEND_API_KEY` | unset | Secret API key used by the server to deliver contact form messages. Never expose it with a `NEXT_PUBLIC_` prefix. |
+| `CONTACT_FROM_EMAIL` | unset | Sender address verified in Resend, such as an address on your verified domain. Required for contact delivery. |
+| `CONTACT_TO_EMAIL` | `devzelcode@gmail.com` | Inbox that receives contact submissions. |
+| `SUPPORT_EMAIL` | `devzelcode@gmail.com` | Address shown on the Contact page. |
 
 Settings outside the documented bounds fall back to the defaults. Nginx currently accepts up to 26 MB of request data for the 25 MB file plus multipart overhead. If you change the file limit, update `client_max_body_size` in `nginx/conf.d/default.conf` and size the container temporary filesystem for the largest permitted request.
 
@@ -91,13 +96,13 @@ The included `render.yaml` defines a Docker web service. Render builds the root 
 1. Push this repository to the `main` branch on GitHub.
 2. In Render, choose **New → Blueprint**, connect the repository, and apply the `render.yaml` configuration.
 3. Wait for the first image build and deploy. Render assigns a public `onrender.com` URL after creating the service.
-4. Add `SUPPORT_EMAIL` in the service environment only if you want an address shown on the Contact page.
+4. In the Resend dashboard, verify a sender domain and create an API key. Add `RESEND_API_KEY` and `CONTACT_FROM_EMAIL` to the Render service environment. The Blueprint sets the recipient and displayed support address to `devzelcode@gmail.com`.
 
 The Blueprint selects Render's Free web service plan so the first deployment does not incur compute charges. Free services can sleep after 15 idle minutes, may restart, and have limited memory; LibreOffice conversions of larger or complex files may need a paid instance with more memory. Temporary uploads are processed in the service's ephemeral filesystem and deleted after conversion; do not use it for persistent file storage.
 
 ## Docker Compose
 
-The Compose setup is the recommended production path. Nginx is the only service with a published port; the Next.js/LibreOffice container has no host port and runs as the unprivileged Node user. Conversion scratch space uses a size-limited temporary filesystem. The two containers share an internal Docker network with no outbound route.
+The Compose setup is the recommended production path. Nginx is the only service with a published port; the Next.js/LibreOffice container has no host port and runs as the unprivileged Node user. Conversion scratch space uses a size-limited temporary filesystem. Nginx and the app share a private network, while only the app also joins an outbound bridge network so it can reach Resend for contact delivery. Configure `RESEND_API_KEY` and `CONTACT_FROM_EMAIL` in `.env` before starting the service.
 
 ```bash
 cp .env.example .env
@@ -116,7 +121,7 @@ The Nginx trusted-proxy configuration accepts forwarded client IPs from private 
 1. Create a VPC, an Application Load Balancer, and an EC2 instance on a supported Linux distribution. Use an instance with at least 2 vCPU and 4 GiB RAM for the included LibreOffice memory limits. Encrypt the EBS volume.
 2. Create an ALB HTTPS listener using an ACM certificate. Configure its target group to forward to the EC2 instance on port 80 and use `/api/health` for health checks.
 3. Configure the EC2 security group to accept port 80 only from the ALB security group. Allow administrative SSH only from a controlled operator network, or use AWS Systems Manager Session Manager.
-4. Install Docker Engine and the Docker Compose plugin on EC2. Clone the project, copy `.env.example` to `.env`, and set `NEXT_PUBLIC_SITE_URL` to the public `https://` origin before the first image build. Set `SUPPORT_EMAIL` if a real support address should appear.
+4. Install Docker Engine and the Docker Compose plugin on EC2. Clone the project, copy `.env.example` to `.env`, and set `NEXT_PUBLIC_SITE_URL` to the public `https://` origin before the first image build. Add the Resend sender and API key values for the contact form.
 5. Start the services with `docker compose up -d --build`. Confirm the Compose health checks pass, then point the domain at the ALB with Route 53 or your DNS provider.
 6. For an update, pull the reviewed source and run `docker compose up -d --build`. Watch `docker compose logs -f app nginx` and confirm the ALB target returns healthy.
 
@@ -134,10 +139,11 @@ The endpoint is a Node.js route because it starts LibreOffice as a child process
 - Next.js 15 is in Maintenance LTS; plan the move to Next.js 16 before the published security-support window ends on January 31, 2027.
 - Rate limit state is process-local. Nginx throttles at the proxy and the app enforces a longer-window cap. Before running multiple app instances or hosts, move the application rate limiter to a shared store such as Redis and tune the proxy policy for the load balancer.
 - Keep Nginx in front of the app. It provides the strict request body cap, client IP normalization, and edge request throttling; direct access to the app container is not published by Compose.
-- LibreOffice is a large native runtime and document parsers process untrusted input. The Compose app runs as a non-root user, drops Linux capabilities, has no outbound network, limits memory/CPU, uses unique profiles, limits runtime and output size, and stores conversion files in temporary storage. Keep the image and host kernel updated.
+- The app requires outbound HTTPS access to Resend to deliver contact submissions. Nginx remains on the private app network; in AWS, route app egress through a controlled NAT gateway if outbound access needs network-level restrictions.
+- LibreOffice is a large native runtime and document parsers process untrusted input. The Compose app runs as a non-root user, drops Linux capabilities, limits memory/CPU, uses unique profiles, limits runtime and output size, and stores conversion files in temporary storage. Keep the image and host kernel updated.
 - The API buffers the submitted multipart file and completed PDF in memory. The 25 MB input cap is intentionally conservative. For much larger files or high concurrency, move conversion to a job worker with a queue and controlled object storage lifecycle.
 - CSP and other security headers are in `next.config.ts`; HTTPS is provided by the ALB. Set the real public URL before building so canonical links, Open Graph URLs, sitemap URLs, and origin checks are correct.
-- The contact page needs `SUPPORT_EMAIL` configured to show an email address. Privacy and Terms pages describe the shipped file handling flow and should be reviewed for the operator's jurisdiction, retention settings, and business practices before public launch.
+- Contact submissions are validated and rate-limited on the server, protected by same-origin checks and a honeypot field, then sent through Resend. The sender must be verified with the provider; without `RESEND_API_KEY` and `CONTACT_FROM_EMAIL`, the form reports a clear delivery error and provides the direct support email. Privacy and Terms pages describe the shipped file handling flow and should be reviewed for the operator's jurisdiction, retention settings, and business practices before public launch.
 
 ## SEO and accessibility
 

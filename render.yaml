@@ -24,3 +24,11 @@ services:
         value: "45000"
       - key: LIBREOFFICE_BIN
         value: soffice
+      - key: CONTACT_TO_EMAIL
+        value: devzelcode@gmail.com
+      - key: SUPPORT_EMAIL
+        value: devzelcode@gmail.com
+      - key: RESEND_API_KEY
+        sync: false
+      - key: CONTACT_FROM_EMAIL
+        sync: false

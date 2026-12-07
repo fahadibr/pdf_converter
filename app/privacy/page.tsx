@@ -12,10 +12,12 @@ export default function PrivacyPage() {
       <article className="legal-content">
         <span className="section-kicker">YOUR FILES, YOURS</span>
         <h1>Privacy Policy</h1>
-        <p className="legal-updated">Last updated November 26, 2026</p>
+        <p className="legal-updated">Last updated December 7, 2026</p>
         <p>PDFForge is designed to convert a document without creating an account or retaining a file library. This policy describes the information handled when you use the service.</p>
         <h2>Files you upload</h2>
         <p>Your selected file is sent over HTTPS to the conversion service. It is held in a private, temporary working directory while LibreOffice converts it. The original and generated PDF are removed when that request finishes, whether it succeeds or fails. Temporary storage is not intended as a backup or recovery service.</p>
+        <h2>Contact messages</h2>
+        <p>If you use the Contact form, PDFForge sends the name, email address, optional subject, and message you provide to the service operator’s support inbox through Resend. PDFForge does not save contact messages in its application database. Resend and the operator’s email provider process and may retain the message to deliver and respond to it under their own privacy and retention practices. See the <a href="https://resend.com/legal/privacy-policy" target="_blank" rel="noreferrer">Resend Privacy Policy</a>. Please do not include document contents or sensitive information.</p>
         <h2>Service and security data</h2>
         <p>The server processes your IP address to enforce short-window rate limits. It may log a generated request ID and a technical error summary to diagnose service failures. Conversion logs do not include document contents or your original filename. Configure your reverse proxy and hosting provider to apply their own log retention limits.</p>
         <h2>Analytics and third-party tags</h2>
