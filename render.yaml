@@ -28,7 +28,11 @@ services:
         value: devzelcode@gmail.com
       - key: SUPPORT_EMAIL
         value: devzelcode@gmail.com
-      - key: RESEND_API_KEY
+      - key: GMAIL_USER
+        value: devzelcode@gmail.com
+      - key: GOOGLE_CLIENT_ID
         sync: false
-      - key: CONTACT_FROM_EMAIL
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REFRESH_TOKEN
         sync: false

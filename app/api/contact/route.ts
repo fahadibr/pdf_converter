@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { RATE_LIMIT_MAX, RATE_LIMIT_WINDOW_MS } from "@/lib/server/config";
+import { GmailDeliveryError, sendContactEmail } from "@/lib/server/gmail";
 import { consumeRateLimit } from "@/lib/server/rate-limit";
 
 export const runtime = "nodejs";
@@ -169,16 +170,6 @@ export async function POST(request: NextRequest) {
     return jsonResponse({ error: "Enter a message of 5,000 characters or fewer." }, 400, requestId);
   }
 
-  const apiKey = process.env.RESEND_API_KEY?.trim();
-  const from = process.env.CONTACT_FROM_EMAIL?.trim();
-  const recipient = process.env.CONTACT_TO_EMAIL?.trim() || "devzelcode@gmail.com";
-  const fromAddress = from?.match(/<([^<>]+)>$/)?.[1] ?? from;
-
-  if (!apiKey || !from || /[\r\n\u0000-\u001f]/.test(from) || !isValidEmail(fromAddress ?? "") || !isValidEmail(recipient)) {
-    console.error(`[${requestId}] Contact email delivery is not configured.`);
-    return jsonResponse({ error: "The contact form is temporarily unavailable. Please email devzelcode@gmail.com directly." }, 503, requestId);
-  }
-
   const emailSubject = subject ? `PDFForge contact: ${subject}` : "New PDFForge contact message";
   const text = [
     `Name: ${name}`,
@@ -194,37 +185,18 @@ export async function POST(request: NextRequest) {
     `<p>${escapeHtml(message).replace(/\n/g, "<br>")}</p>`,
   ].join("\n");
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10_000);
   try {
-    const response = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        from,
-        to: [recipient],
-        reply_to: email,
-        subject: emailSubject,
-        text,
-        html,
-      }),
-      signal: controller.signal,
-      cache: "no-store",
-    });
-
-    if (!response.ok) {
-      console.error(`[${requestId}] Email provider returned HTTP ${response.status}.`);
-      return jsonResponse({ error: "We couldn’t send your message right now. Please try again or email devzelcode@gmail.com." }, 502, requestId);
-    }
-
+    await sendContactEmail({ replyTo: email, subject: emailSubject, text, html });
     return jsonResponse({ message: "Your message has been sent." }, 200, requestId);
   } catch (error) {
-    console.error(`[${requestId}] Email delivery failed:`, error instanceof Error ? error.name : "Unknown error");
+    if (error instanceof GmailDeliveryError) {
+      console.error(`[${requestId}] Gmail delivery failed at ${error.stage}${error.status ? ` (HTTP ${error.status})` : ""}.`);
+      if (error.stage === "configuration") {
+        return jsonResponse({ error: "The Gmail contact service is not configured yet. Please email devzelcode@gmail.com directly." }, 503, requestId);
+      }
+    } else {
+      console.error(`[${requestId}] Gmail delivery failed:`, error instanceof Error ? error.name : "Unknown error");
+    }
     return jsonResponse({ error: "We couldn’t send your message right now. Please try again or email devzelcode@gmail.com." }, 502, requestId);
-  } finally {
-    clearTimeout(timeout);
   }
 }
