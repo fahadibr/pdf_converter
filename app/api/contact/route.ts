@@ -190,7 +190,11 @@ export async function POST(request: NextRequest) {
     return jsonResponse({ message: "Your message has been sent." }, 200, requestId);
   } catch (error) {
     if (error instanceof GmailDeliveryError) {
-      console.error(`[${requestId}] Gmail delivery failed at ${error.stage}${error.status ? ` (HTTP ${error.status})` : ""}.`);
+      const details = [
+        error.status ? `HTTP ${error.status}` : undefined,
+        error.providerCode ? `Google ${error.providerCode}` : undefined,
+      ].filter(Boolean).join(", ");
+      console.error(`[${requestId}] Gmail delivery failed at ${error.stage}${details ? ` (${details})` : ""}.`);
       if (error.stage === "configuration") {
         return jsonResponse({ error: "The Gmail contact service is not configured yet. Please email devzelcode@gmail.com directly." }, 503, requestId);
       }

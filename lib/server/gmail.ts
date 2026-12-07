@@ -14,6 +14,7 @@ export class GmailDeliveryError extends Error {
     message: string,
     readonly stage: "configuration" | "oauth" | "gmail_api",
     readonly status?: number,
+    readonly providerCode?: string,
   ) {
     super(message);
     this.name = "GmailDeliveryError";
@@ -101,9 +102,20 @@ async function getAccessToken(clientId: string, clientSecret: string, refreshTok
     signal: AbortSignal.timeout(10_000),
   });
 
-  const result = await response.json().catch(() => null) as { access_token?: unknown } | null;
+  const result = await response.json().catch(() => null) as { access_token?: unknown; error?: unknown } | null;
   if (!response.ok || typeof result?.access_token !== "string") {
-    throw new GmailDeliveryError("Google OAuth token refresh failed.", "oauth", response.status);
+    const safeErrorCodes = new Set([
+      "invalid_client",
+      "invalid_grant",
+      "unauthorized_client",
+      "invalid_request",
+      "invalid_scope",
+      "unsupported_grant_type",
+    ]);
+    const providerCode = typeof result?.error === "string" && safeErrorCodes.has(result.error)
+      ? result.error
+      : "unknown";
+    throw new GmailDeliveryError("Google OAuth token refresh failed.", "oauth", response.status, providerCode);
   }
 
   return result.access_token;
